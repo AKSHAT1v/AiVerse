@@ -9,6 +9,7 @@ const links = [
   { href: '/timeline', label: 'Timeline' },
   { href: '/graph', label: 'Graph' },
   { href: '/digest', label: 'Digest' },
+  { href: '/maturity', label: 'Maturity', badge: '📊' },
   { href: '/radar', label: 'Skill Radar', badge: '🔥' },
   { href: '/strategy', label: 'AI Strategy', badge: 'CTO' },
 ]
