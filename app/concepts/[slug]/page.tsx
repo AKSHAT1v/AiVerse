@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Nav from '@/components/ui/Nav'
 import { getConceptBySlug, getConcepts } from '@/lib/db'
 import { getStrategicInsights } from '@/lib/strategic-insights'
+import { computeMaturity, BAND_COLOR, type MaturityConfidence } from '@/lib/maturity'
 import Link from 'next/link'
 
 export const revalidate = 60
@@ -24,6 +25,18 @@ export default async function ConceptPage({ params }: { params: Promise<{ slug: 
   if (!concept) notFound()
 
   const insights = getStrategicInsights(concept.slug, concept.status, concept.difficulty)
+  const maturity = computeMaturity(concept)
+  const confidenceMeta: Record<MaturityConfidence, { label: string; color: string }> = {
+    'evidence-backed': { label: 'Evidence-backed', color: 'var(--success)' },
+    partial: { label: 'Partial evidence', color: 'var(--warning)' },
+    heuristic: { label: 'Estimated', color: 'var(--text-2)' },
+  }
+  const factorLabels: Record<string, string> = {
+    academic: 'Academic / Paper Mentions',
+    production: 'Production Readiness',
+    tooling: 'Tooling Ecosystem',
+    community: 'Community Volume',
+  }
 
   const priorityLabel: Record<string, string> = {
     learn_now: '🔥 Learn now', know_basics: '📗 Know basics',
@@ -157,7 +170,7 @@ export default async function ConceptPage({ params }: { params: Promise<{ slug: 
             <p style={{ color: 'var(--text)', fontSize: '16.5px', lineHeight: 1.8 }}>{concept.definition_beginner}</p>
           </section>
 
-          {/* Maturity Assessment */}
+          {/* Maturity Assessment — evidence-based (lib/maturity.ts) */}
           <section style={{ marginBottom: '44px' }}>
             <h2 style={{ fontSize: '20px', fontWeight: 700, fontFamily: 'var(--font-heading)', color: 'var(--text)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span>📊</span> Maturity Assessment
@@ -166,27 +179,42 @@ export default async function ConceptPage({ params }: { params: Promise<{ slug: 
               background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '24px',
               display: 'grid', gridTemplateColumns: '1fr', gap: '20px'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '14px' }}>
-                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-2)' }}>Overall Maturity Score</span>
-                <span style={{ fontSize: '24px', fontWeight: 800, fontFamily: 'var(--font-mono)', color: 'var(--accent)' }}>{insights.maturityScore}/100</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '14px', gap: '12px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-2)' }}>Overall Maturity Score</span>
+                  <span title={`Confidence: ${confidenceMeta[maturity.confidence].label}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', fontFamily: 'var(--font-mono)', color: 'var(--text-3)' }}>
+                    <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: confidenceMeta[maturity.confidence].color }} />
+                    {confidenceMeta[maturity.confidence].label} · {maturity.band}
+                  </span>
+                </div>
+                <span style={{ fontSize: '24px', fontWeight: 800, fontFamily: 'var(--font-mono)', color: BAND_COLOR[maturity.band] }}>{maturity.score}/100</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
-                {[
-                  { label: 'Academic / Paper Mentions', val: insights.maturityFactors.academic },
-                  { label: 'Production Readiness', val: insights.maturityFactors.production },
-                  { label: 'Tooling Ecosystem', val: insights.maturityFactors.tooling },
-                  { label: 'Community Volume', val: insights.maturityFactors.community }
-                ].map(factor => (
-                  <div key={factor.label} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {maturity.factors.map(factor => (
+                  <div key={factor.key} title={factor.basis} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                      <span style={{ color: 'var(--text-3)', fontFamily: 'var(--font-mono)' }}>{factor.label}</span>
-                      <span style={{ color: 'var(--text)', fontWeight: 600 }}>{factor.val}%</span>
+                      <span style={{ color: 'var(--text-3)', fontFamily: 'var(--font-mono)' }}>{factorLabels[factor.key] || factor.label}</span>
+                      <span style={{ color: 'var(--text)', fontWeight: 600 }}>{factor.score}%</span>
                     </div>
                     <div style={{ height: '6px', background: 'var(--bg-3)', borderRadius: '3px', overflow: 'hidden' }}>
-                      <div style={{ height: '100%', width: `${factor.val}%`, background: 'var(--accent)', borderRadius: '3px' }} />
+                      <div style={{ height: '100%', width: `${factor.score}%`, background: BAND_COLOR[maturity.band], borderRadius: '3px' }} />
                     </div>
                   </div>
                 ))}
+              </div>
+              {/* Evidence trail — every number traces to an input */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 8px', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '14px' }}>
+                <span style={{ fontSize: '11px', color: 'var(--text-3)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Evidence</span>
+                {[
+                  maturity.evidence.sources ? `${maturity.evidence.sources} source${maturity.evidence.sources > 1 ? 's' : ''}` : null,
+                  maturity.evidence.papers ? `${maturity.evidence.papers} paper${maturity.evidence.papers > 1 ? 's' : ''}` : null,
+                  maturity.evidence.industries.length ? `${maturity.evidence.industries.length} industr${maturity.evidence.industries.length > 1 ? 'ies' : 'y'}` : null,
+                ].filter(Boolean).map((chip, ci) => (
+                  <span key={ci} style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--text-2)', background: 'var(--bg-3)', border: '1px solid var(--border)', padding: '2px 8px', borderRadius: '20px' }}>{chip}</span>
+                ))}
+                {maturity.confidence === 'heuristic' && (
+                  <span style={{ fontSize: '11.5px', color: 'var(--text-3)', fontStyle: 'italic' }}>Estimated from lifecycle — add sources to ground this score.</span>
+                )}
               </div>
             </div>
           </section>
